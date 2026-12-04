@@ -1,0 +1,10 @@
+{
+  "name": "centinel",
+  "version": "1.0.0+bec168e000a1",
+  "description": "Connect to Centinel and discover its Issue, Docs and project workflows.",
+  "author": {
+    "name": "Centinel",
+    "url": "https://centinel.jp"
+  },
+  "homepage": "https://app.centinel.jp"
+}

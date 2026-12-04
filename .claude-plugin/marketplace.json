@@ -1,0 +1,13 @@
+{
+  "name": "centinel",
+  "owner": {
+    "name": "Centinel"
+  },
+  "description": "Official Centinel plugin for Claude Code.",
+  "plugins": [
+    {
+      "name": "centinel",
+      "source": "./plugins/centinel"
+    }
+  ]
+}
