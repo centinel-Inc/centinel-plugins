@@ -9,15 +9,17 @@ claude plugin marketplace add centinel-Inc/centinel-plugins
 claude plugin install centinel@centinel
 ```
 
-Then start a session, run `/mcp`, select `centinel` and sign in.
+Then sign in: run `/mcp` in a session and select `plugin:centinel:centinel`, or run `claude mcp login plugin:centinel:centinel`.
 
 ## Codex
 
 ```bash
 codex plugin marketplace add centinel-Inc/centinel-plugins
+codex plugin add centinel@centinel
+codex mcp login centinel
 ```
 
-Run `codex`, open `/plugins`, install **Centinel**, sign in, and start a new session.
+Then start a new Codex session. You can also install from `/plugins` inside `codex`.
 
 ## Updates
 
