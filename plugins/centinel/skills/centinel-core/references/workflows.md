@@ -1,9 +1,72 @@
-# Read and edit workflows
+# Tool workflows
 
-- For an Issue, use its known ID or URL, or select the Space for a key. Read with get_issue and fetch only relevant discussion threads with get_issue_comment_thread. For a Description edit, use descriptionFormat=full, keep owned IDs, and pass the observed contentRevision to the write. Use format=full to edit an existing Issue comment.
-- For a Doc URL, call get_doc with its content ID. Omit workspaceId to receive the bound Workspace ID. Without source it reads live for a Live Doc, or the Page draft when readable and published otherwise; pass published explicitly for the reader-visible Page. Reuse the returned source. For a partial read, take sections or outline from that source. Pass its digest and selected IDs to get_doc_blocks. For text and row edits use contentMode=edit with tableRowQuery for existing row labels. Read fullBlockId targets with get_doc_blocks(format=full) using the same source and digest. Use full for complete structure. Request includeTableGrid only when you need grid coordinates.
-- For a metadata-only action use the observed metadata fence. For a rich edit use the observed block IDs, generation, revision, metadata revision, and digest as the operation requires. Published and saved Version reads do not stand in for editable Current.
-- Follow opaque cursors. Re-read on a stale fence. Treat publication and Version restore as explicit operations.
+Tool definitions say only when to use each tool. This file holds the details. Read the section for the area you are working in.
 
-- For Docs organization, use list_docs with a Space key and parent. Read ambiguous Docs with get_doc, rename folders with rename_doc_folder, and use set_doc_metadata for a Page Draft or Live Doc. Use move_doc with current tree revisions and re-read. Keep proposal requests read-only and preserve titles for order-only requests.
-- Use search_work to resolve unknown names, read_personal_triage to investigate work waiting for the user, and read_my_work to read their assignments. A saved View link resolves saved conditions through get_saved_views. For an explicit save, pass a saved View reference or full definition to save_personal_view.
+## Common rules
+
+- Discover IDs first: get_context for Work Management, list_docs without workspaceId for Docs-only connections.
+- Writes are fenced by values from a fresh read (revision, metadataRevision, digest, generation, treeRevision or expected fields). Pass them unchanged. On a conflict, stale fence or uncertain result, read again and reconcile before another write. Never repeat a non-idempotent write blindly.
+- Pass nextCursor unchanged to continue a list. Do not build cursors.
+- Archive, Trash, restore, publish, Version restore, Project delete, Skill save and Custom Instructions updates happen only on an explicit request.
+
+## Issues
+
+- get_issue takes issueRef as a key (DEV-12), Issue URL or Issue ID. It returns Markdown bodies and contentRevision by default. Use descriptionFormat=full before editing the Description or a comment, keep owned IDs, and pass the observed contentRevision to the write.
+- list_issues view=ready lists actionable work but does not claim it. Re-read the chosen Issue with get_issue before acting.
+- Use get_context Status IDs (including workingStatusId and reviewStatusId); never infer workflow meaning from Status labels.
+- update_issue changes fields atomically. Pass `expected` with the current values from get_issue for the scalar fields you change; Labels, Custom Fields and type have no expected value. For Backlog order, use a before/after anchor from list_issues(view=backlog) under the same parent; for top or bottom use the first or last other sibling.
+- set_issue_project needs expectedProjectId (issue.project.id, or null). Moving resets the WBS placement, clears the old Milestone and removes Dependencies outside the new Project.
+- mutate_issue_relation: Duplicate targets resolve to the final canonical Issue, and marking Duplicate also moves the Issue to the Duplicate category.
+- mutate_issue_dependency works within one Space, between Issues in the same Project or both without one. In a Project, adding may shift dates by the Working Calendar. Pass the observed type when removing. After a partial failure, re-read get_issue or get_project_plan.
+- mutate_issue_time_entry: Remaining is reduced automatically unless add passes remainingMinutesOverride. Time entries do not change Progress or Status.
+- mutate_issue_subscription: Star subscribes, unstar keeps the subscription, unsubscribe clears Star and mute, and mute needs a subscription. Read issue.subscription first.
+- mutate_issue_lifecycle: Trash keeps an Issue for 30 days; restore does not bring back its former structure. Unarchive keeps Status, Project, Sprint, WBS and dates but not relations.
+- Read comment threads with get_issue_comment_thread using thread IDs from get_issue; use format=full when editing a comment.
+
+## Docs
+
+- get_doc accepts a URL or content ID and returns workspaceId and spaceId. Default source: live for a Live Doc, otherwise the readable Page draft, else published. Pass source=published for the reader-visible Page. Reuse the returned source for follow-up reads.
+- Edits: get_doc(contentMode=edit) returns paragraphId, tableId and generation. Pass tableRowQuery (substring, case-insensitive, `|` for OR) to find named rows; tables otherwise show their first rows. Read a fullBlockId target with get_doc_blocks(format=full) before changing it. Use includeTableGrid only when you need grid coordinates.
+- Long Docs: read sections, then get_doc_blocks(format=markdown) with the same source and expectedDigest. get_doc_blocks returns at most 16,000 bytes; select fewer blocks if needed. Next page: sectionOffset=nextOffset with expectedDigest=digest.
+- set_doc_metadata: read get_doc with source draft (Page) or live (Live Doc) and pass its generation, revision, metadataRevision and digest. A Page title is saved to the draft.
+- publish_doc needs the current draft revision, metadataRevision and digest. restore_doc_version checks the current revision and metadataRevision. Version history follows checkpoints and is not an edit log.
+- Templates: get_doc_template returns a revision; pass it to create_doc_from_template. The created Doc is independent of the template.
+- Organizing: list_docs by Space key and parentId (null for the root), following folder IDs and nextCursor. Use canEdit for renames, and canStructure plus treeRevision (from list_docs.spaces) for move_doc, copy_doc and mutate_doc_lifecycle. rename_doc_folder needs the folder's metadataRevision. Keep proposals read-only and preserve titles for order-only requests. Re-read the tree after saving.
+- search_docs matches published Page bodies and current Live Doc bodies; snippets may lag. Read bodies with get_doc.
+- compare_doc_versions returns added, removed and moved blocks and attribute changes; read selected blocks for detail.
+- Comments: list_doc_comments, then get_doc_comment_thread; use format=full for structured bodies.
+
+## Attachments
+
+- import_issue_attachment and import_doc_attachment take exactly one of sourceUrl (public HTTPS) or file (a ChatGPT conversation file), with filename and mediaType. Local paths, bare file IDs, sign-in-only URLs and redirects cannot be fetched. Never invent a URL or file ID, and never log or save signed URLs.
+- A successful import means the Attachment is ready. A Doc import does not insert a block: insert it with edit_doc. An Issue import adds it to the attachment list; edit the Description only when asked.
+- For a local file without a URL, reserve an upload (reserve_doc_attachment or mutate_issue_attachment) and HTTP PUT the bytes to the returned URL. Bytes never go through MCP JSON.
+- After an uncertain result, inspect the target's attachments before retrying.
+
+## Projects and Plans
+
+- list_projects defaults to Active; pass all or archived explicitly. get_project_plan returns the hierarchy, Milestones, dates, Progress, Points, Dependencies, Working Calendar, Statuses and Assignees. Read Descriptions and comments with get_issue.
+- create_project is not idempotent: after an uncertain result check list_projects. Build its hierarchy with create_issue, set_issue_project and move_issue_wbs.
+- update_project, mutate_project_milestone (update and move) and move_issue_wbs take the observed values from get_project_plan as `expected`. Placement neighbors are Issue IDs or root Milestone IDs, never Order Keys. For move_issue_wbs, target is the intended gap after removing the moved Issue.
+- Archiving a Project is one-way; deleting an archived Project keeps the Space's Issues. Archived Projects are read-only.
+
+## Agent Sessions
+
+- Explicit Agent work is a direct request that names an Issue and asks for investigation, design, implementation, review or fixes. Ordinary Issue edits never create a Session.
+- Find callerAgent with get_context. Use create_session for distinct work, send_message to continue an existing Session, then claim_prompt before reporting activity or artifact.
+- Report thought, action, elicitation, response and error as activities, and attach observed results (branch, commit, pull_request, verification) as artifacts. A response with outcome review_ready completes only the Session; Issue Done is separate.
+- If registration, authorization or recording fails, report the failure explicitly. delete_session permanently deletes the Session's conversation and history.
+- get_agent_session query.kind selects sessions, session, activities, artifacts, linked_coding_sessions or messages. An empty page can still have a nextCursor. Reading history does not start work.
+
+## Skills and instructions
+
+- search_skills by exact name or a short task goal, then read_skill with the returned URI, revision and packageDigest unchanged. For a Skill Pack, read its indexPath first. If the source changed, search again.
+- save_skill: create with name and expectedRevision=null; update with skillId after reading its current revision; rename with skillId, renameTo and expectedRevision. Publish only when asked, with publish=true and the exact draft revision. The files object patches named files; null removes a reference. Read back the new revision before reporting success.
+- delete_skill needs scope administrator authority; the deletion is audited and can be restored from the Library.
+- get_custom_instructions at task start for the Workspace and the target Space; Workspace comes first. update_custom_instructions replaces the whole body (empty clears it); read the current body and revision first.
+
+## Personal views
+
+- read_my_work: for the next page pass both nextCursor and asOf from the same response.
+- get_saved_views reads saved scope, filters, sort and columns; a saved link has no unsaved browser edits. save_personal_view reuses an equivalent personal View and returns its link.
+- read_personal_triage does not mark Inbox items read, and distinguishes empty, unavailable and incomplete review results.
