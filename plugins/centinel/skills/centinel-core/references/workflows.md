@@ -4,24 +4,27 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 
 ## Common rules
 
-- Discover IDs first: get_context for Work Management, list_docs without workspaceId for Docs-only connections.
+- Discover IDs first: get_context (with spaceKey, such as DEV for DEV-12) for Work Management, list_docs without workspaceId for Docs-only connections.
 - Writes are fenced by values from a fresh read (revision, metadataRevision, digest, generation, treeRevision or expected fields). Pass them unchanged. On a conflict, stale fence or uncertain result, read again and reconcile before another write. Never repeat a non-idempotent write blindly.
 - Pass nextCursor unchanged to continue a list. Do not build cursors.
+- You cannot see the user's open Centinel screen or unsaved filters. Use Space keys and saved Doc, Plan or View links; find unknown Issue or Doc names with search_work.
 - Archive, Trash, restore, publish, Version restore, Project delete, Skill save and Custom Instructions updates happen only on an explicit request.
 
 ## Issues
 
-- get_issue takes issueRef as a key (DEV-12), Issue URL or Issue ID. It returns Markdown bodies and contentRevision by default. Use descriptionFormat=full before editing the Description or a comment, keep owned IDs, and pass the observed contentRevision to the write.
+- get_issue takes issueRef as a key (DEV-12), Issue URL or Issue ID. It returns Markdown bodies and contentRevision by default; include adds activity, timeEntries or github (suggested branch name and linked PRs and commits) when needed.
+- Write Descriptions and comments in Markdown. update_issue_description: append adds to the end, replace_section replaces the blocks under a heading (adding it when missing), insert_after inserts after a heading's section or a top-level blockId (from descriptionFormat=full). These need no expectedRevision and keep untouched block IDs. replace rewrites the whole body with the observed contentRevision. create_issue takes the first Description as Markdown.
 - list_issues view=ready lists actionable work but does not claim it. Re-read the chosen Issue with get_issue before acting.
 - Use get_context Status IDs (including workingStatusId and reviewStatusId); never infer workflow meaning from Status labels.
-- update_issue changes fields atomically. Pass `expected` with the current values from get_issue for the scalar fields you change; Labels, Custom Fields and type have no expected value. For Backlog order, use a before/after anchor from list_issues(view=backlog) under the same parent; for top or bottom use the first or last other sibling.
+- create_issue: pick the typeId that fits the work from get_context selectedSpace.issueTypes. Omitting it gives the default Type (isDefault). get_issue returns the Issue's type.
+- update_issue takes `issues`, an array of up to 25 items (`issueId` plus the fields to change); one Issue is a one-item array. Items apply in order and independently: each item changes its own fields atomically, a failed item does not undo or stop the others, and `results` reports `updated` (with the key) or `failed` (with an error code) per item. `expected` is optional; pass the current values from get_issue for the scalar fields you change when you need to guard against concurrent edits (Labels, Custom Fields and type have no expected value). After a failed item, re-read that Issue with get_issue before retrying only that item. For Backlog order, use a before/after anchor from list_issues(view=backlog) under the same parent; for top or bottom use the first or last other sibling.
 - set_issue_project needs expectedProjectId (issue.project.id, or null). Moving resets the WBS placement, clears the old Milestone and removes Dependencies outside the new Project.
 - mutate_issue_relation: Duplicate targets resolve to the final canonical Issue, and marking Duplicate also moves the Issue to the Duplicate category.
 - mutate_issue_dependency works within one Space, between Issues in the same Project or both without one. In a Project, adding may shift dates by the Working Calendar. Pass the observed type when removing. After a partial failure, re-read get_issue or get_project_plan.
 - mutate_issue_time_entry: Remaining is reduced automatically unless add passes remainingMinutesOverride. Time entries do not change Progress or Status.
 - mutate_issue_subscription: Star subscribes, unstar keeps the subscription, unsubscribe clears Star and mute, and mute needs a subscription. Read issue.subscription first.
 - mutate_issue_lifecycle: Trash keeps an Issue for 30 days; restore does not bring back its former structure. Unarchive keeps Status, Project, Sprint, WBS and dates but not relations.
-- Read comment threads with get_issue_comment_thread using thread IDs from get_issue; use format=full when editing a comment.
+- Read comment threads with get_issue_comment_thread using thread IDs from get_issue and the comment revision before editing one.
 
 ## Docs
 
@@ -30,8 +33,8 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 - Long Docs: read sections, then get_doc_blocks(format=markdown) with the same source and expectedDigest. get_doc_blocks returns at most 16,000 bytes; select fewer blocks if needed. Next page: sectionOffset=nextOffset with expectedDigest=digest.
 - set_doc_metadata: read get_doc with source draft (Page) or live (Live Doc) and pass its generation, revision, metadataRevision and digest. A Page title is saved to the draft.
 - publish_doc needs the current draft revision, metadataRevision and digest. restore_doc_version checks the current revision and metadataRevision. Version history follows checkpoints and is not an edit log.
-- Templates: get_doc_template returns a revision; pass it to create_doc_from_template. The created Doc is independent of the template.
-- Organizing: list_docs by Space key and parentId (null for the root), following folder IDs and nextCursor. Use canEdit for renames, and canStructure plus treeRevision (from list_docs.spaces) for move_doc, copy_doc and mutate_doc_lifecycle. rename_doc_folder needs the folder's metadataRevision. Keep proposals read-only and preserve titles for order-only requests. Re-read the tree after saving.
+- Templates: list_doc_templates with templateId returns a revision; pass it to create_doc_from_template. The created Doc is independent of the template.
+- Organizing: list_docs by Space key and parentId (null for the root), following folder IDs and nextCursor. Use canEdit for renames, and canStructure plus treeRevision (from list_docs.spaces) for move_doc, copy_doc and mutate_doc_lifecycle. rename_doc_folder needs the folder's metadataRevision. When asked to organize, rename vague titles to say their purpose and put prerequisites and first steps before reference material. Keep proposals read-only and preserve titles for order-only requests. Re-read the tree after saving and report the verified changes with links.
 - search_docs matches published Page bodies and current Live Doc bodies; snippets may lag. Read bodies with get_doc.
 - compare_doc_versions returns added, removed and moved blocks and attribute changes; read selected blocks for detail.
 - Comments: list_doc_comments, then get_doc_comment_thread; use format=full for structured bodies.
@@ -53,8 +56,12 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 ## Agent Sessions
 
 - Explicit Agent work is a direct request that names an Issue and asks for investigation, design, implementation, review or fixes. Ordinary Issue edits never create a Session.
-- Find callerAgent with get_context. Use create_session for distinct work, send_message to continue an existing Session, then claim_prompt before reporting activity or artifact.
-- Report thought, action, elicitation, response and error as activities, and attach observed results (branch, commit, pull_request, verification) as artifacts. A response with outcome review_ready completes only the Session; Issue Done is separate.
+- Give each create_session and send_message a new UUIDv7 requestId, and reuse it with the same payload after a lost response; a created Session's ID is its create requestId.
+- create_session always targets your own Agent and registers it in the Workspace on first use. Use it for distinct work, send_message to continue an existing Session (one whose target is get_context's callerAgent), then claim_prompt before reporting activity or artifact.
+- Report thought, action, elicitation, response and error as activities, and attach observed results (branch, commit, pull_request, verification) as artifacts. A response completes the Session; add outcome review_ready only when the work is ready for human review.
+- Issue Status during Agent work: with a recorded Session, Centinel moves it for you. The first thought or action moves an Unstarted Issue to workingStatusId, and a response with outcome review_ready moves a non-terminal Issue to reviewStatusId. An ordinary response changes no Status.
+- If recording fails, move the Status yourself with update_issue (`issues: [{ issueId, statusId, expected: { statusId } }]`), passing the Status ID from a fresh get_issue as expected.statusId. When you start, move an Unstarted Issue to workingStatusId and leave any other Started Status as it is. When the work is ready for review, move a non-terminal Issue to reviewStatusId. Never reopen a Completed or Canceled Issue.
+- Review is where Agent work ends. Move the Issue to a Completed Status only when the user asks.
 - If registration, authorization or recording fails, report the failure explicitly. delete_session permanently deletes the Session's conversation and history.
 - get_agent_session query.kind selects sessions, session, activities, artifacts, linked_coding_sessions or messages. An empty page can still have a nextCursor. Reading history does not start work.
 
@@ -63,7 +70,7 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 - search_skills by exact name or a short task goal, then read_skill with the returned URI, revision and packageDigest unchanged. For a Skill Pack, read its indexPath first. If the source changed, search again.
 - save_skill: create with name and expectedRevision=null; update with skillId after reading its current revision; rename with skillId, renameTo and expectedRevision. Publish only when asked, with publish=true and the exact draft revision. The files object patches named files; null removes a reference. Read back the new revision before reporting success.
 - delete_skill needs scope administrator authority; the deletion is audited and can be restored from the Library.
-- get_custom_instructions at task start for the Workspace and the target Space; Workspace comes first. update_custom_instructions replaces the whole body (empty clears it); read the current body and revision first.
+- get_context with the target spaceKey or spaceId returns the Workspace and Space Custom Instructions; Workspace comes first. update_custom_instructions replaces the whole body (empty clears it); read the current body and revision with get_custom_instructions first.
 
 ## Personal views
 

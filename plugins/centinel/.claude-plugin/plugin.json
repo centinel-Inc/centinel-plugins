@@ -1,6 +1,6 @@
 {
   "name": "centinel",
-  "version": "1.0.0+901fb104e491",
+  "version": "1.0.0+d149a4a88045",
   "description": "Connect to Centinel and discover its Issue, Docs and project workflows.",
   "author": {
     "name": "Centinel",
