@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "centinel",
-  "version": "1.0.0+d149a4a88045",
+  "version": "1.0.0+50e6eec43d87",
   "description": "Connect to Centinel and discover its Issue, Docs and project workflows.",
   "author": {
     "name": "Centinel",

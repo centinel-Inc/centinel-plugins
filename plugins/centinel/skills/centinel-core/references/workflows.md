@@ -4,10 +4,13 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 
 ## Common rules
 
-- Discover IDs first: get_context (with spaceKey, such as DEV for DEV-12) for Work Management, list_docs without workspaceId for Docs-only connections.
+- Tools not in tools/list run through search_tools and the entry it returns. search_tools(query) finds a tool by task, names=[...] returns exact schemas, category lists a group. Pass {name, arguments} to call_read_tool, call_write_tool or call_destructive_tool as the result's `entry` says. The tool names in this file are operation names for that call. An action marked destructiveActions (remove, trash, archive, delete) goes through call_destructive_tool; a wrong entry or invalid arguments is rejected without running, so read the error and fix the call instead of retrying blindly.
+- Every Issue argument (issueId, issueIds, parentIssueId, targetIssueId, before/afterIssueId, predecessor/successorIssueId) takes the Issue key (DEV-12), its URL (including a list link with ?issue=DEV-12) or its ID, and every Space argument (spaceId, spaceIds, source/destinationSpaceId) takes the Space key (DEV) or its ID. workspaceId may be omitted: the connection is fixed to one Workspace. An Issue key or URL that names nothing you can read is reported as not found for that Issue (one item in a batch); an unknown Space key fails the call.
+- Lists and search results carry each Issue's url; show it to the user instead of building one.
+- Use get_context (with spaceKey) for Statuses, Issue Types and Custom Instructions, and list_docs without workspaceId for Docs-only connections.
 - Writes are fenced by values from a fresh read (revision, metadataRevision, digest, generation, treeRevision or expected fields). Pass them unchanged. On a conflict, stale fence or uncertain result, read again and reconcile before another write. Never repeat a non-idempotent write blindly.
 - Pass nextCursor unchanged to continue a list. Do not build cursors.
-- You cannot see the user's open Centinel screen or unsaved filters. Use Space keys and saved Doc, Plan or View links; find unknown Issue or Doc names with search_work.
+- You cannot see the user's open Centinel screen or unsaved filters. Use Space keys and saved Doc, Project or View links; find unknown Issue or Doc names with search_work.
 - Archive, Trash, restore, publish, Version restore, Project delete, Skill save and Custom Instructions updates happen only on an explicit request.
 
 ## Issues
@@ -15,14 +18,16 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 - get_issue takes issueRef as a key (DEV-12), Issue URL or Issue ID. It returns Markdown bodies and contentRevision by default; include adds activity, timeEntries or github (suggested branch name and linked PRs and commits) when needed.
 - Write Descriptions and comments in Markdown. update_issue_description: append adds to the end, replace_section replaces the blocks under a heading (adding it when missing), insert_after inserts after a heading's section or a top-level blockId (from descriptionFormat=full). These need no expectedRevision and keep untouched block IDs. replace rewrites the whole body with the observed contentRevision. create_issue takes the first Description as Markdown.
 - list_issues view=ready lists actionable work but does not claim it. Re-read the chosen Issue with get_issue before acting.
+- To narrow ready work, pass labels {all, any, none}, types {any, none} or priorities {any, none}; Labels and Types take names or IDs. Ready is ordered by priority, then Backlog Rank; order=rank keeps the Backlog order. A parent with unfinished children is left out, because its children are the work, unless unfinished work waits on it or includeParents is true.
 - Use get_context Status IDs (including workingStatusId and reviewStatusId); never infer workflow meaning from Status labels.
 - create_issue: pick the typeId that fits the work from get_context selectedSpace.issueTypes. Omitting it gives the default Type (isDefault). get_issue returns the Issue's type.
 - update_issue takes `issues`, an array of up to 25 items (`issueId` plus the fields to change); one Issue is a one-item array. Items apply in order and independently: each item changes its own fields atomically, a failed item does not undo or stop the others, and `results` reports `updated` (with the key) or `failed` (with an error code) per item. `expected` is optional; pass the current values from get_issue for the scalar fields you change when you need to guard against concurrent edits (Labels, Custom Fields and type have no expected value). After a failed item, re-read that Issue with get_issue before retrying only that item. For Backlog order, use a before/after anchor from list_issues(view=backlog) under the same parent; for top or bottom use the first or last other sibling.
 - set_issue_project needs expectedProjectId (issue.project.id, or null). Moving resets the WBS placement, clears the old Milestone and removes Dependencies outside the new Project.
 - mutate_issue_relation: Duplicate targets resolve to the final canonical Issue, and marking Duplicate also moves the Issue to the Duplicate category.
-- mutate_issue_dependency works within one Space, between Issues in the same Project or both without one. In a Project, adding may shift dates by the Working Calendar. Pass the observed type when removing. After a partial failure, re-read get_issue or get_project_plan.
+- mutate_issue_dependency works within one Space, between Issues in the same Project or both without one. In a Project, adding may shift dates by the Working Calendar. Pass the observed type when removing. After a partial failure, re-read get_issue or get_project.
 - mutate_issue_time_entry: Remaining is reduced automatically unless add passes remainingMinutesOverride. Time entries do not change Progress or Status.
 - mutate_issue_subscription: Star subscribes, unstar keeps the subscription, unsubscribe clears Star and mute, and mute needs a subscription. Read issue.subscription first.
+- bulk_edit_issues applies one change to up to 25 Issues, like the Backlog selection bar. Issues are independent: read each result, and for a failed Issue note `step` — earlier steps (Project, then parent, then fields) were already applied. Trash through it is as deliberate as mutate_issue_lifecycle.
 - mutate_issue_lifecycle: Trash keeps an Issue for 30 days; restore does not bring back its former structure. Unarchive keeps Status, Project, Sprint, WBS and dates but not relations.
 - Read comment threads with get_issue_comment_thread using thread IDs from get_issue and the comment revision before editing one.
 
@@ -46,11 +51,11 @@ Tool definitions say only when to use each tool. This file holds the details. Re
 - For a local file without a URL, reserve an upload (reserve_doc_attachment or mutate_issue_attachment) and HTTP PUT the bytes to the returned URL. Bytes never go through MCP JSON.
 - After an uncertain result, inspect the target's attachments before retrying.
 
-## Projects and Plans
+## Projects and Projects
 
-- list_projects defaults to Active; pass all or archived explicitly. get_project_plan returns the hierarchy, Milestones, dates, Progress, Points, Dependencies, Working Calendar, Statuses and Assignees. Read Descriptions and comments with get_issue.
+- list_projects defaults to Active; pass all or archived explicitly. get_project returns the hierarchy, Milestones, dates, Progress, Points, Dependencies, Working Calendar, Statuses and Assignees. Read Descriptions and comments with get_issue.
 - create_project is not idempotent: after an uncertain result check list_projects. Build its hierarchy with create_issue, set_issue_project and move_issue_wbs.
-- update_project, mutate_project_milestone (update and move) and move_issue_wbs take the observed values from get_project_plan as `expected`. Placement neighbors are Issue IDs or root Milestone IDs, never Order Keys. For move_issue_wbs, target is the intended gap after removing the moved Issue.
+- update_project, mutate_project_milestone (update and move) and move_issue_wbs take the observed values from get_project as `expected`. Placement neighbors are Issue or Milestone IDs under the same parent, never Order Keys. A Milestone placement takes parentIssueId (omit or null for the Project root) so it can sit between an Issue's children; create takes an optional placement and otherwise goes to the end of the root. For move_issue_wbs, target is the intended gap after removing the moved Issue.
 - Archiving a Project is one-way; deleting an archived Project keeps the Space's Issues. Archived Projects are read-only.
 
 ## Agent Sessions
