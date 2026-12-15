@@ -1,6 +1,6 @@
 ---
 name: centinel-docs-authoring
-description: Required before writing a new Centinel Doc or Issue Description, or adding Tables, Callouts or diagrams to a Doc. 設計書・仕様書・計測報告・作業計画・Issue本文の作成、Docの編集。
+description: Guide to structuring Centinel Docs and Issue Descriptions and to JSON blocks such as Tables, Callouts, diagrams and Images. Plain Markdown writes do not need it. 設計書・仕様書・計測報告・作業計画・Issue本文の作成、Docの編集。
 ---
 
 Write for the reader. Lead with the answer, decision or requested outcome. For an Issue Description, state the goal and the completion criteria early. Use a native Table for comparable records, a Callout for a decision, risk or prerequisite, a Mermaid codeBlock for a flow or relationship, and a taskList for independent checks. Keep unknowns explicit. A short note or comment needs only paragraphs or a list.
